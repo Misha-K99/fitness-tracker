@@ -22,9 +22,10 @@
 --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;
 --round:ui-rounded,"SF Pro Rounded",-apple-system,BlinkMacSystemFont,system-ui,sans-serif}
 *{box-sizing:border-box;min-width:0}
-html{-webkit-text-size-adjust:100%;scroll-padding-top:72px}
-body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.4 var(--font);letter-spacing:-.2px;overflow-x:clip;-webkit-tap-highlight-color:transparent;-webkit-font-smoothing:antialiased}
-#app{max-width:640px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 104px)}
+html{-webkit-text-size-adjust:100%;height:100%;overflow:hidden;overscroll-behavior:none}
+body{margin:0;height:100%;overflow:hidden;position:fixed;inset:0;width:100%;background:var(--bg);color:var(--ink);font:17px/1.4 var(--font);letter-spacing:-.2px;overflow-x:clip;-webkit-tap-highlight-color:transparent;-webkit-font-smoothing:antialiased}
+#app{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain;scroll-padding-top:72px;padding:calc(env(safe-area-inset-top) + 12px) max(16px,calc((100% - 608px) / 2)) 0}
+#app::after{content:"";display:block;height:calc(env(safe-area-inset-bottom) + 104px)}
 h1,h2,h3{margin:0;font-weight:700}
 h1{font-size:34px;line-height:1.15;letter-spacing:.2px}
 h2{font-size:22px;line-height:1.2;margin:28px 4px 10px;letter-spacing:.1px}
@@ -562,7 +563,7 @@ function startSession(k) {
     const sg = suggest(e);
     return {...e, sg, rows: Array.from({length: e.sets}, () => ({kg: sg.kg === '' ? '' : String(sg.kg).replace('.', ','), reps: String(sg.reps), done: false}))};
   })};
-  saveSession(); S.view = 'training'; render(); scrollTo(0, 0);
+  saveSession(); S.view = 'training'; render(); toTop();
 }
 function saveSession() { try { S.session ? localStorage.setItem('fit.session', JSON.stringify(S.session)) : localStorage.removeItem('fit.session'); } catch {} }
 function vSession() {
@@ -594,7 +595,7 @@ function finishSession() {
   }
   const doc = {t: Date.now(), date: s.date, key: s.key, name: s.name, ex: exs};
   S.workouts = [{id: rid(), ...doc}, ...S.workouts];
-  S.session = null; stopRest(); saveSession(); save(); render(); scrollTo(0, 0);
+  S.session = null; stopRest(); saveSession(); save(); render(); toTop();
   toast(prs.length ? 'Gespeichert. Neue Bestwerte: ' + prs.join(', ') : 'Training gespeichert. Stark!');
 }
 
@@ -991,11 +992,11 @@ document.addEventListener('click', e => {
   const el = e.target.closest('[data-a]'); if (!el) return;
   const a = el.dataset.a, id = el.dataset.id;
   const A = {
-    tab() { if (S.view === el.dataset.v) { scrollTo(0, 0); return; } S.view = el.dataset.v; render(); scrollTo(0, 0); },
+    tab() { if (S.view === el.dataset.v) { toTop(); return; } S.view = el.dataset.v; render(); toTop(); },
     day() { const n = addD(S.date, +el.dataset.n); if (n <= today()) { S.date = n; render(); } },
     food() { foodSheet(el.dataset.m); },
     close: closeSheet,
-    review() { const m = reviewMon(); S.wk = m; S.prog = 'woche'; S.view = 'verlauf'; editProfile(p => p.seenReview = m); scrollTo(0, 0); },
+    review() { const m = reviewMon(); S.wk = m; S.prog = 'woche'; S.view = 'verlauf'; editProfile(p => p.seenReview = m); toTop(); },
     wk() { const n = addD(S.wk || reviewMon(), +el.dataset.n); if (n <= monOf(today())) { S.wk = n; render(); } },
     copycat() { const c = el.dataset.c, d = S.date, src = (dayOf(addD(d, -1)).meals || []).filter(m => (m.cat || 'Snack') === c); if (!src.length) return; const ids = src.map(() => rid());
       editDay(d, x => src.forEach((m, k) => x.meals.push({...structuredClone(m), id: ids[k], time: hm()})));
@@ -1086,7 +1087,8 @@ document.addEventListener('click', e => {
   if (A[a]) { if (el.tagName !== 'A') e.preventDefault(); A[a](); }
 });
 function confirmTwice(el, msg) { if (el.dataset.armed) return true; el.dataset.armed = '1'; const o = el.textContent; el.textContent = msg; setTimeout(() => { if (el.isConnected) { delete el.dataset.armed; el.textContent = o; } }, 3000); return false; }
-function keepScroll() { const y = scrollY; render(); scrollTo(0, y); }
+function keepScroll() { const a = $('#app'), y = a.scrollTop; render(); a.scrollTop = y; }
+function toTop() { $('#app').scrollTop = 0; }
 
 document.addEventListener('input', e => {
   const t = e.target;
