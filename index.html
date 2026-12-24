@@ -348,6 +348,8 @@ nav#tabs svg{width:24px;height:24px}
 #toast{bottom:calc(var(--sab) + 92px)}
 #sheet .sc{padding-bottom:calc(var(--sab) + 18px);background:#1c1c1e}
 /* Sheet-Optionen */
+pre.rep{white-space:pre-wrap;font:12px/1.45 ui-monospace,Menlo,monospace;color:var(--mut);margin:0 0 12px;max-height:40vh;overflow:auto}
+.ce-c{background:linear-gradient(140deg,#d97757,#ff9f0a);color:#fff;font-size:20px}
 button.blue>svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}
 .opts{display:grid;gap:8px;margin-top:12px}
 .opts button{display:flex;align-items:center;gap:12px;text-align:left;background:var(--card2);color:var(--ink);min-height:64px;padding:10px 12px;border-radius:16px}
@@ -838,6 +840,7 @@ function vWeek() {
   if (dw != null && dw > 0.2) tips.push('Gewichtstrend steigt – Wasser schwankt, aber behalte es im Blick.');
   if (!tips.length && w.tracked) tips.push('Starke Woche – genau so weitermachen.');
   if (tips.length) h += `<div class="card"><h3>Fazit</h3>${tips.map(t => `<p class="sm">${t}</p>`).join('')}</div>`;
+  h += `<button class="blue wide" data-a="report" style="margin-top:6px;min-height:50px">✦ Ausführliche Auswertung von Claude</button>`;
   return h;
 }
 function vMealPlan() {
@@ -1015,6 +1018,7 @@ function vProfil() {
   <p class="sm ${bk == null || bk > 7 ? 'warnT' : 'okT'}">${bk == null ? 'Noch kein Backup gemacht.' : bk === 0 ? 'Letztes Backup: heute.' : 'Letztes Backup vor ' + bk + ' Tag' + (bk === 1 ? '' : 'en') + '.'}</p>
   <div class="g2" style="margin-top:10px"><button class="blue" data-a="export">Backup sichern</button><button data-a="import">Backup laden</button></div>
 </div>`;
+  h += `<div class="card report"><div class="cath"><span class="ce ce-c">✦</span><div class="ct"><b>Fortschritt an Claude</b><span>Auswertung und Tipps zu deinen Daten</span></div></div><button class="pri wide" data-a="report" style="margin-top:14px">Bericht erstellen</button></div>`;
   h += `<h2>Claude-Projekt</h2><div class="card"><p class="sm">Einmal einrichten, danach schickst du in Claude nur noch das Foto – ohne Text zu kopieren.</p>
   <ol class="steps sm"><li>In Claude: <b>Projekte → Neues Projekt</b>, z. B. „Fitness“.</li><li>Anweisung kopieren und im Projekt bei <b>Anweisungen</b> einfügen.<br><button class="sm" data-a="projcopy" style="margin-top:6px">Anweisung kopieren</button></li><li>Projekt öffnen, Link aus der Adresszeile kopieren und hier einfügen:</li></ol>
   <div class="row"><input id="proj-url" class="grow" value="${esc(p.proj?.url || '')}" placeholder="https://claude.ai/project/…" aria-label="Projekt-Link"><button class="blue" data-a="projsave">Speichern</button></div>
@@ -1082,6 +1086,63 @@ function applyFT(text) {
   $('#f-kcal').value = Math.round(num(r.kcal) || F.items.reduce((a, i) => a + i.kcal, 0));
   $('#f-prot').value = Math.round(num(r.protein) || F.items.reduce((a, i) => a + i.protein, 0));
   st.textContent = 'Werte übernommen – prüfen, Mahlzeit wählen, speichern.';
+}
+function claudeReport(weeks, q) {
+  const p = S.profile, b = p.body || {}, g = p.goals, t = today(), start = addD(monOf(t), -7 * (weeks - 1)), ws = weights();
+  const f1 = x => fmt(x, 1), L = [];
+  const plan = p.plan || DEFAULT_PLAN, sched = p.sched || DEFAULT_SCHED;
+  L.push(`Mein Fitness-Tracker-Bericht · ${dShort(start)} bis ${dShort(t)} (${weeks} Wochen)`, '');
+  L.push('ZIEL & PROFIL');
+  L.push(`- Ziel: Fettabbau (Cut), −${fmt(b.rate ?? 0.5, 2)} % Körpergewicht pro Woche${p.targetW ? ', Zielgewicht ' + f1(p.targetW) + ' kg' : ''}`);
+  if (b.age) L.push(`- ${b.sex === 'w' ? 'Frau' : 'Mann'}, ${b.age} Jahre, ${b.height} cm, Trainingserfahrung: Fortgeschritten (1–3 Jahre)`);
+  const cy = p.cycle?.on && p.cycle.up ? ` (Trainingstag +${p.cycle.up} kcal, Ruhetag −${cycleDown(p.cycle.up)} kcal)` : '';
+  L.push(`- Tagesziele: ${fmt(g.kcal)} kcal, ${fmt(g.protein)} g Protein${cy}`);
+  L.push(`- Plan: Upper/Lower mit Double Progression · ${Object.entries(sched).sort((a, c) => ((+a[0] + 6) % 7) - ((+c[0] + 6) % 7)).map(([w, k]) => WD[w] + ' ' + (plan[k]?.name || '')).join(', ')} · 2–3× Cardio pro Woche`);
+  const adj = (p.adj || []).filter(a => a.date >= start);
+  if (adj.length) L.push(`- Kalorienanpassungen im Zeitraum: ${adj.map(a => dShort(a.date) + ' ' + sgn(a.delta, 0) + ' kcal').join(', ')}`);
+  L.push('', 'WOCHENÜBERSICHT');
+  L.push('Woche ab | Gewicht Ø | Änderung | kcal Ø (Ziel) | Tage getrackt | Tage Proteinziel | Trainings | Cardio');
+  for (let m = start; m <= t; m = addD(m, 7)) {
+    const w = weekSummary(m), dw = w.wNow.n && w.wPrev.n ? sgn(w.wNow.avg - w.wPrev.avg) + ' kg' : '–';
+    L.push(`${dShort(m)} | ${w.wNow.n ? f1(w.wNow.avg) + ' kg' : '–'} | ${dw} | ${w.tracked ? fmt(w.kAvg) : '–'} (${fmt(w.gAvg)}) | ${w.tracked}/${w.days} | ${w.protHit}/${w.days} | ${w.wo}/${w.planned} | ${fmt(w.cardio)} Min.`);
+  }
+  const names = [...new Set(S.workouts.filter(w => w.date >= start).flatMap(w => (w.ex || []).map(e => e.name)))];
+  if (names.length) {
+    L.push('', 'KRAFT (geschätztes 1RM: erste → letzte Einheit im Zeitraum · letzte Einheit)');
+    for (const n of names) {
+      const hs = S.workouts.filter(w => w.date >= start).map(w => ({d: w.date, e: (w.ex || []).find(e => e.name === n)})).filter(x => x.e?.sets?.length);
+      if (!hs.length) continue;
+      const best = x => Math.max(0, ...x.e.sets.map(s => e1rm(s.kg, s.reps))), last = hs[0], first = hs.at(-1);
+      const sets = last.e.sets.map(s => (s.kg ? fmt(s.kg, 2) + '×' : '') + s.reps + (last.e.unit === 'sec' ? 's' : '')).join(', ');
+      const pl = histFor(n).slice(0, 3);
+      L.push(`- ${n}: ${best(first) ? f1(best(first)) + ' → ' + f1(best(last)) + ' kg' : '–'} · ${sets} am ${dShort(last.d)} (${hs.length}× trainiert)${pl.length === 3 && suggest({name: n, inc: last.e.inc ?? 2.5, lo: last.e.lo, hi: last.e.hi, unit: last.e.unit}).plateau ? ' · PLATEAU' : ''}${last.e.note ? ' · Notiz: ' + last.e.note : ''}`);
+    }
+  }
+  L.push('', 'LETZTE 14 TAGE');
+  L.push('Datum | Gewicht | kcal | Protein | Training | Cardio');
+  for (let i = 13; i >= 0; i--) {
+    const d = addD(t, -i), day = S.days[d] || {}, s = sumMeals(day.meals || []), wo = S.workouts.find(w => w.date === d);
+    const ca = (day.cardio || []).map(c => c.type.split(' (')[0] + ' ' + c.min + ' Min.').join(', ');
+    L.push(`${WD[parseD(d).getDay()]} ${dShort(d)}${d === t ? ' (heute, läuft noch)' : ''} | ${day.weight ? f1(day.weight) + ' kg' : '–'} | ${day.meals?.length ? fmt(s.kcal) : '–'} | ${day.meals?.length ? fmt(s.protein) + ' g' : '–'} | ${wo ? wo.name : planFor(d) ? (d === t ? 'geplant: ' : 'ausgelassen: ') + planFor(d).name : 'Ruhetag'} | ${ca || '–'}`);
+  }
+  const fc = forecast();
+  if (fc && fc.date) L.push('', `Prognose der App: Zielgewicht etwa am ${dLong(fc.date)} (Tempo ${sgn(fc.perWeek, 2)} kg/Woche).`);
+  L.push('', 'Hinweis: „–“ = nicht eingetragen. Kalorien sind teils aus Fotos geschätzt.', '');
+  L.push(q || 'Bitte analysiere meinen Fortschritt: Wie läuft mein Cut? Bewerte Gewichtstrend, Kalorien, Protein, Training und Kraftentwicklung. Gib mir danach 3 konkrete Empfehlungen für die nächsten 2 Wochen.');
+  return L.join('\n');
+}
+function reportSheet() {
+  F = {weeks: 4};
+  const purl = S.profile.proj?.url;
+  openSheet(`<h2>Fortschritt an Claude</h2><p class="sm mut">Die App fasst deine Daten zusammen. Du fügst sie in Claude ein und bekommst eine Auswertung mit Tipps.</p>
+  <label style="margin-top:14px">Zeitraum</label><div class="seg" style="margin-top:0">${[2, 4, 8].map(n => `<button class="${n === 4 ? 'on' : ''}" data-a="repw" data-n="${n}">${n} Wochen</button>`).join('')}</div>
+  <label>Was möchtest du wissen?</label><div class="chips" style="margin-bottom:8px">${['Wie läuft mein Cut?', 'Soll ich meine Kalorien anpassen?', 'Wie kann ich im Training besser werden?', 'Wo hänge ich fest?'].map(x => `<button class="chip" data-a="repq"><b>${x}</b></button>`).join('')}</div>
+  <textarea id="rep-q" placeholder="Eigene Frage (optional) – sonst gibt Claude eine Gesamtauswertung mit 3 Empfehlungen"></textarea>
+  <a class="btn pri wide" href="${esc(purl || CLAUDE_URL)}" target="_blank" rel="noopener" data-a="repcopy" style="margin-top:14px;min-height:52px">Kopieren &amp; ${purl ? 'Claude-Projekt' : 'Claude'} öffnen</a>
+  <p class="sm mut" style="margin-top:10px">In Claude: ins Textfeld tippen → <b>Einfügen</b> → senden.${purl ? '' : ' Tipp: Mit einem Claude-Projekt (siehe Profil) bleiben deine Berichte dort gesammelt.'}</p>
+  <details class="pd" style="margin-top:8px"><summary>Vorschau</summary><pre id="rep-pre" class="rep"></pre></details>
+  <button class="wide" data-a="close" style="margin-top:12px">Schließen</button>`);
+  $('#rep-pre').textContent = claudeReport(4);
 }
 function copyText(t, ok) { return navigator.clipboard?.writeText(t).then(() => { if (ok) toast(ok); return true; }, () => false) ?? Promise.resolve(false); }
 async function pasteClip(target, apply) {
@@ -1178,6 +1239,10 @@ document.addEventListener('click', e => {
     day() { const n = addD(S.date, +el.dataset.n); if (n <= today()) { S.date = n; render(); } },
     food() { foodSheet(el.dataset.m); },
     addcat() { addSheet(el.dataset.c); },
+    report: reportSheet,
+    repw() { F.weeks = +el.dataset.n; sc.querySelectorAll('[data-a=repw]').forEach(b => b.classList.toggle('on', b === el)); $('#rep-pre').textContent = claudeReport(F.weeks); },
+    repq() { $('#rep-q').value = el.textContent; },
+    repcopy() { const txt = claudeReport(F.weeks || 4, ($('#rep-q')?.value || '').trim()); copyText(txt, 'Bericht kopiert – in Claude einfügen und senden.'); },
     close: closeSheet,
     review() { const m = reviewMon(); S.wk = m; S.prog = 'woche'; S.view = 'verlauf'; editProfile(p => p.seenReview = m); toTop(); },
     wk() { const n = addD(S.wk || reviewMon(), +el.dataset.n); if (n <= monOf(today())) { S.wk = n; render(); } },
